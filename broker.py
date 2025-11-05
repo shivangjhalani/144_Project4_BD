@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify
 import redis
 import sys
+import os
 from config import BROKERS, REDIS_HOST, REDIS_PORT
 
 class Broker:
@@ -12,8 +13,22 @@ class Broker:
         
         self.redis_client = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
         
+        self.current_offset = 0
+        self.initialize_log()
+        
         self.app = Flask(__name__)
         self.setup_routes()
+    
+    def initialize_log(self):
+        if os.path.exists(self.log_file):
+            with open(self.log_file, 'r') as f:
+                lines = f.readlines()
+                if lines:
+                    last_line = lines[-1]
+                    self.current_offset = int(last_line.split('|')[0]) + 1
+        else:
+            open(self.log_file, 'w').close()
+        print(f"[{self.broker_id}] Initialized with offset: {self.current_offset}")
     
     def setup_routes(self):
         @self.app.route('/produce', methods=['POST'])
@@ -29,10 +44,37 @@ class Broker:
             return jsonify({'status': 'ok', 'broker_id': self.broker_id})
     
     def handle_produce(self, request):
-        return jsonify({'error': 'not implemented'}), 501
+        data = request.json
+        message = data.get('message')
+        if not message:
+            return jsonify({'error': 'No message'}), 400
+        
+        offset = self.write_to_log(message)
+        return jsonify({'status': 'success', 'offset': offset}), 200
     
     def handle_consume(self, request):
-        return jsonify({'error': 'not implemented'}), 501
+        start_offset = int(request.args.get('offset', 0))
+        messages = []
+        
+        if os.path.exists(self.log_file):
+            with open(self.log_file, 'r') as f:
+                for line in f:
+                    if line.strip():
+                        parts = line.strip().split('|', 1)
+                        offset = int(parts[0])
+                        msg = parts[1] if len(parts) > 1 else ''
+                        if offset >= start_offset:
+                            messages.append({'offset': offset, 'message': msg})
+        
+        return jsonify({'messages': messages})
+    
+    def write_to_log(self, message):
+        offset = self.current_offset
+        with open(self.log_file, 'a') as f:
+            f.write(f"{offset}|{message}\n")
+            f.flush()
+        self.current_offset += 1
+        return offset
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
