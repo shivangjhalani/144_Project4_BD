@@ -1,4 +1,4 @@
-from flask import Flask
+from flask import Flask, request, jsonify
 import redis
 import sys
 from config import BROKERS, REDIS_HOST, REDIS_PORT
@@ -13,6 +13,26 @@ class Broker:
         self.redis_client = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
         
         self.app = Flask(__name__)
+        self.setup_routes()
+    
+    def setup_routes(self):
+        @self.app.route('/produce', methods=['POST'])
+        def produce():
+            return self.handle_produce(request)
+        
+        @self.app.route('/consume', methods=['GET'])
+        def consume():
+            return self.handle_consume(request)
+        
+        @self.app.route('/health', methods=['GET'])
+        def health():
+            return jsonify({'status': 'ok', 'broker_id': self.broker_id})
+    
+    def handle_produce(self, request):
+        return jsonify({'error': 'not implemented'}), 501
+    
+    def handle_consume(self, request):
+        return jsonify({'error': 'not implemented'}), 501
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
