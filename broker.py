@@ -34,8 +34,18 @@ class Broker:
                 if lines:
                     last_line = lines[-1]
                     self.current_offset = int(last_line.split('|')[0]) + 1
+                else:
+                    self.current_offset = 0
         else:
             open(self.log_file, 'w').close()
+            self.current_offset = 0
+        
+        redis_hwm = self.redis_client.get('hwm')
+        if redis_hwm is not None:
+            redis_hwm = int(redis_hwm)
+            if self.current_offset <= redis_hwm:
+                print(f"WARNING: Offset ({self.current_offset}) <= Redis HWM ({redis_hwm})")
+        
         print(f"[{self.broker_id}] Initialized with offset: {self.current_offset}")
     
     def setup_routes(self):
