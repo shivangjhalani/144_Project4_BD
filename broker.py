@@ -2,7 +2,8 @@ from flask import Flask, request, jsonify
 import redis
 import sys
 import os
-from config import BROKERS, REDIS_HOST, REDIS_PORT
+import threading
+from config import BROKERS, REDIS_HOST, REDIS_PORT, LEASE_DURATION, HEARTBEAT_INTERVAL
 
 class Broker:
     def __init__(self, broker_id):
@@ -19,6 +20,8 @@ class Broker:
         
         self.app = Flask(__name__)
         self.setup_routes()
+        
+        self.try_acquire_leadership()
     
     def initialize_log(self):
         if os.path.exists(self.log_file):
@@ -93,6 +96,16 @@ class Broker:
     
     def handle_get_leader(self):
         return jsonify(self.get_leader_info())
+    
+    def try_acquire_leadership(self):
+        success = self.redis_client.setnx('leader_lease', self.broker_id)
+        if success:
+            self.redis_client.expire('leader_lease', LEASE_DURATION)
+            self.is_leader = True
+            print(f"[{self.broker_id}] ACQUIRED LEADERSHIP")
+        else:
+            current_leader = self.redis_client.get('leader_lease')
+            print(f"[{self.broker_id}] Leadership held by {current_leader}")
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
