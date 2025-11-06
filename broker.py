@@ -86,6 +86,11 @@ class Broker:
     
     def handle_consume(self, request):
         start_offset = int(request.args.get('offset', 0))
+        hwm = self.redis_client.get('hwm')
+        hwm = int(hwm) if hwm else -1
+        
+        print(f"[{self.broker_id}] Consumer requesting from offset {start_offset}, HWM is {hwm}")
+        
         messages = []
         
         if os.path.exists(self.log_file):
@@ -95,10 +100,10 @@ class Broker:
                         parts = line.strip().split('|', 1)
                         offset = int(parts[0])
                         msg = parts[1] if len(parts) > 1 else ''
-                        if offset >= start_offset:
+                        if offset >= start_offset and offset <= hwm:
                             messages.append({'offset': offset, 'message': msg})
         
-        return jsonify({'messages': messages})
+        return jsonify({'messages': messages, 'hwm': hwm})
     
     def write_to_log(self, message):
         offset = self.current_offset
