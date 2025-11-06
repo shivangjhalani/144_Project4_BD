@@ -13,6 +13,7 @@ class Broker:
         
         self.redis_client = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
         
+        self.is_leader = False
         self.current_offset = 0
         self.initialize_log()
         
@@ -39,9 +40,13 @@ class Broker:
         def consume():
             return self.handle_consume(request)
         
+        @self.app.route('/metadata/leader', methods=['GET'])
+        def get_leader():
+            return self.handle_get_leader()
+        
         @self.app.route('/health', methods=['GET'])
         def health():
-            return jsonify({'status': 'ok', 'broker_id': self.broker_id})
+            return jsonify({'status': 'ok', 'broker_id': self.broker_id, 'is_leader': self.is_leader})
     
     def handle_produce(self, request):
         data = request.json
@@ -75,6 +80,19 @@ class Broker:
             f.flush()
         self.current_offset += 1
         return offset
+    
+    def get_leader_info(self):
+        leader_lease = self.redis_client.get('leader_lease')
+        if leader_lease:
+            leader_config = BROKERS[leader_lease]
+            return {
+                'leader_id': leader_lease,
+                'address': f"http://{leader_config['host']}:{leader_config['port']}"
+            }
+        return {'leader_id': None, 'address': None}
+    
+    def handle_get_leader(self):
+        return jsonify(self.get_leader_info())
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
