@@ -121,6 +121,7 @@ class Broker:
     
     def start_background_threads(self):
         threading.Thread(target=self.heartbeat_loop, daemon=True).start()
+        threading.Thread(target=self.monitor_leadership, daemon=True).start()
     
     def heartbeat_loop(self):
         while self.running:
@@ -128,6 +129,15 @@ class Broker:
                 self.redis_client.set('leader_lease', self.broker_id, ex=LEASE_DURATION)
                 print(f"[{self.broker_id}] Heartbeat sent")
             time.sleep(HEARTBEAT_INTERVAL)
+    
+    def monitor_leadership(self):
+        while self.running:
+            if not self.is_leader:
+                leader_lease = self.redis_client.get('leader_lease')
+                if leader_lease is None:
+                    print(f"[{self.broker_id}] Leader lease expired! Attempting takeover")
+                    self.try_acquire_leadership()
+            time.sleep(2)
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
