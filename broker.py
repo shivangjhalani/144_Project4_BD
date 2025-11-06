@@ -3,6 +3,7 @@ import redis
 import sys
 import os
 import threading
+import time
 from config import BROKERS, REDIS_HOST, REDIS_PORT, LEASE_DURATION, HEARTBEAT_INTERVAL
 
 class Broker:
@@ -15,6 +16,7 @@ class Broker:
         self.redis_client = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
         
         self.is_leader = False
+        self.running = True
         self.current_offset = 0
         self.initialize_log()
         
@@ -22,6 +24,7 @@ class Broker:
         self.setup_routes()
         
         self.try_acquire_leadership()
+        self.start_background_threads()
     
     def initialize_log(self):
         if os.path.exists(self.log_file):
@@ -115,6 +118,16 @@ class Broker:
         else:
             current_leader = self.redis_client.get('leader_lease')
             print(f"[{self.broker_id}] Leadership held by {current_leader}")
+    
+    def start_background_threads(self):
+        threading.Thread(target=self.heartbeat_loop, daemon=True).start()
+    
+    def heartbeat_loop(self):
+        while self.running:
+            if self.is_leader:
+                self.redis_client.set('leader_lease', self.broker_id, ex=LEASE_DURATION)
+                print(f"[{self.broker_id}] Heartbeat sent")
+            time.sleep(HEARTBEAT_INTERVAL)
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
