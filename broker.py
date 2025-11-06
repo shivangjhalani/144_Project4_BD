@@ -4,6 +4,7 @@ import sys
 import os
 import threading
 import time
+import requests
 from config import BROKERS, REDIS_HOST, REDIS_PORT, LEASE_DURATION, HEARTBEAT_INTERVAL
 
 class Broker:
@@ -46,6 +47,10 @@ class Broker:
         def consume():
             return self.handle_consume(request)
         
+        @self.app.route('/internal/replicate', methods=['POST'])
+        def replicate():
+            return self.handle_replicate(request)
+        
         @self.app.route('/metadata/leader', methods=['GET'])
         def get_leader():
             return self.handle_get_leader()
@@ -55,13 +60,29 @@ class Broker:
             return jsonify({'status': 'ok', 'broker_id': self.broker_id, 'is_leader': self.is_leader})
     
     def handle_produce(self, request):
+        if not self.is_leader:
+            print(f"[{self.broker_id}] Rejecting write - not leader")
+            leader_info = self.get_leader_info()
+            return jsonify({'error': 'Not the leader', 'leader': leader_info}), 403
+        
         data = request.json
         message = data.get('message')
         if not message:
             return jsonify({'error': 'No message'}), 400
         
+        print(f"[{self.broker_id}] Received message: {message}")
         offset = self.write_to_log(message)
-        return jsonify({'status': 'success', 'offset': offset}), 200
+        print(f"[{self.broker_id}] Written to local log at offset {offset}")
+        
+        follower_acked = self.replicate_to_follower(offset, message)
+        
+        if follower_acked:
+            self.redis_client.set('hwm', offset)
+            print(f"[{self.broker_id}] Updated HWM to {offset}")
+            return jsonify({'status': 'success', 'offset': offset, 'replicated': True}), 200
+        else:
+            print(f"[{self.broker_id}] WARNING: Follower replication failed!")
+            return jsonify({'status': 'success', 'offset': offset, 'replicated': False}), 200
     
     def handle_consume(self, request):
         start_offset = int(request.args.get('offset', 0))
@@ -86,6 +107,46 @@ class Broker:
             f.flush()
         self.current_offset += 1
         return offset
+    
+    def write_to_log_at_offset(self, offset, message):
+        with open(self.log_file, 'a') as f:
+            f.write(f"{offset}|{message}\n")
+            f.flush()
+        if offset >= self.current_offset:
+            self.current_offset = offset + 1
+    
+    def replicate_to_follower(self, offset, message):
+        follower_id = 'broker2' if self.broker_id == 'broker1' else 'broker1'
+        follower_config = BROKERS[follower_id]
+        follower_url = f"http://{follower_config['host']}:{follower_config['port']}/internal/replicate"
+        
+        try:
+            response = requests.post(
+                follower_url,
+                json={'offset': offset, 'message': message},
+                timeout=0.5
+            )
+            if response.status_code == 200:
+                print(f"[{self.broker_id}] Follower ACKed offset {offset}")
+                return True
+            return False
+        except Exception as e:
+            print(f"[{self.broker_id}] Replication failed: {e}")
+            return False
+    
+    def handle_replicate(self, request):
+        if self.is_leader:
+            print(f"[{self.broker_id}] Rejecting replication - I am leader!")
+            return jsonify({'error': 'I am the leader'}), 400
+        
+        data = request.json
+        offset = data.get('offset')
+        message = data.get('message')
+        
+        print(f"[{self.broker_id}] Received replication: offset={offset}, message={message}")
+        self.write_to_log_at_offset(offset, message)
+        
+        return jsonify({'status': 'ack', 'offset': offset}), 200
     
     def get_leader_info(self):
         leader_lease = self.redis_client.get('leader_lease')
