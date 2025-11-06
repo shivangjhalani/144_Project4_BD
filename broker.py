@@ -98,6 +98,15 @@ class Broker:
         return jsonify(self.get_leader_info())
     
     def try_acquire_leadership(self):
+        current_leader = self.redis_client.get('leader_lease')
+        if current_leader == self.broker_id:
+            ttl = self.redis_client.ttl('leader_lease')
+            if ttl > 0:
+                self.redis_client.expire('leader_lease', LEASE_DURATION)
+                self.is_leader = True
+                print(f"[{self.broker_id}] RECLAIMED LEADERSHIP")
+                return
+        
         success = self.redis_client.setnx('leader_lease', self.broker_id)
         if success:
             self.redis_client.expire('leader_lease', LEASE_DURATION)
