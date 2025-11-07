@@ -178,6 +178,14 @@ class Broker:
         return jsonify(self.get_leader_info())
     
     def try_acquire_leadership(self):
+        redis_hwm = self.redis_client.get('hwm')
+        if redis_hwm is not None:
+            redis_hwm = int(redis_hwm)
+            if self.current_offset <= redis_hwm:
+                print(f"[{self.broker_id}] Cannot become leader: behind HWM")
+                print(f"[{self.broker_id}] My offset: {self.current_offset}, HWM: {redis_hwm}")
+                return False
+        
         current_leader = self.redis_client.get('leader_lease')
         if current_leader == self.broker_id:
             ttl = self.redis_client.ttl('leader_lease')
