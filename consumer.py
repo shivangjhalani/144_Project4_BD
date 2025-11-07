@@ -1,0 +1,76 @@
+import requests
+import time
+import sys
+from config import BROKERS
+
+class Consumer:
+    def __init__(self):
+        self.broker_urls = [
+            f"http://{config['host']}:{config['port']}" for config in BROKERS.values()
+        ]
+        self.current_broker = self.broker_urls[0]
+        self.last_offset = 0
+
+    def find_available_broker(self):
+        for broker_url in self.broker_urls:
+            try:
+                response = requests.get(f"{broker_url}/health", timeout=2)
+                if response.status_code == 200:
+                    self.current_broker = broker_url
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def consume_messages(self, start_offset=0):
+        try:
+            response = requests.get(
+                f"{self.current_broker}/consume",
+                params={"offset": start_offset},
+                timeout=5,
+            )
+
+            if response.status_code == 200:
+                data = response.json()
+                messages = data["messages"]
+                hwm = data.get("hwm", -1)
+
+                if messages:
+                    print(f"\nReceived {len(messages)} message(s) (HWM: {hwm}):")
+                    for msg in messages:
+                        print(f"  [{msg['offset']}] {msg['message']}")
+                        self.last_offset = msg["offset"] + 1
+                else:
+                    print(f"No new messages (HWM: {hwm})")
+
+                return messages
+            else:
+                print(f"Error: {response.status_code}")
+                return []
+
+        except requests.exceptions.ConnectionError:
+            print("Connection failed, trying another broker")
+            if self.find_available_broker():
+                return self.consume_messages(start_offset)
+            return []
+
+    def consume_all(self):
+        print(f"\nReading all messages from offset {self.last_offset}")
+        return self.consume_messages(self.last_offset)
+
+def main():
+    consumer = Consumer()
+
+    if len(sys.argv) > 1:
+        command = sys.argv[1]
+        if command.isdigit():
+            consumer.last_offset = int(command)
+            consumer.consume_all()
+        else:
+            print("Usage: python consumer.py [<offset>]")
+    else:
+        consumer.consume_all()
+
+if __name__ == "__main__":
+    main()
+
