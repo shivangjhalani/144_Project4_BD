@@ -61,6 +61,18 @@ class Consumer:
         print(f"\nReading all messages from offset {self.last_offset}")
         return self.consume_messages(self.last_offset)
     
+    def poll_continuously(self, interval=2):
+        print("CONSUMER CLIENT - Continuous Polling")
+        print(f"Starting from offset: {self.last_offset}")
+        print("Press Ctrl+C to stop\n")
+        
+        try:
+            while True:
+                self.consume_messages(self.last_offset)
+                time.sleep(interval)
+        except KeyboardInterrupt:
+            print("\n\nStopped polling.")
+    
     def load_offset(self):
         if os.path.exists('consumer_offset.txt'):
             with open('consumer_offset.txt', 'r') as f:
@@ -77,11 +89,16 @@ def main():
 
     if len(sys.argv) > 1:
         command = sys.argv[1]
-        if command.isdigit():
+        
+        if command == 'poll':
+            consumer.poll_continuously()
+        elif command == 'once':
+            consumer.consume_all()
+        elif command.isdigit():
             consumer.last_offset = int(command)
             consumer.consume_all()
         else:
-            print("Usage: python consumer.py [<offset>]")
+            print("Usage: python consumer.py [poll|once|<offset>]")
     else:
         consumer.consume_all()
 
