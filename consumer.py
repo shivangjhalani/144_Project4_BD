@@ -1,6 +1,7 @@
 import requests
 import time
 import sys
+import os
 from config import BROKERS
 
 class Consumer:
@@ -10,6 +11,7 @@ class Consumer:
         ]
         self.current_broker = self.broker_urls[0]
         self.last_offset = 0
+        self.load_offset()
 
     def find_available_broker(self):
         for broker_url in self.broker_urls:
@@ -40,6 +42,7 @@ class Consumer:
                     for msg in messages:
                         print(f"  [{msg['offset']}] {msg['message']}")
                         self.last_offset = msg["offset"] + 1
+                    self.save_offset()
                 else:
                     print(f"No new messages (HWM: {hwm})")
 
@@ -57,6 +60,17 @@ class Consumer:
     def consume_all(self):
         print(f"\nReading all messages from offset {self.last_offset}")
         return self.consume_messages(self.last_offset)
+    
+    def load_offset(self):
+        if os.path.exists('consumer_offset.txt'):
+            with open('consumer_offset.txt', 'r') as f:
+                self.last_offset = int(f.read().strip())
+        else:
+            self.last_offset = 0
+    
+    def save_offset(self):
+        with open('consumer_offset.txt', 'w') as f:
+            f.write(str(self.last_offset))
 
 def main():
     consumer = Consumer()
