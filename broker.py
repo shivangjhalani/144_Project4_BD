@@ -24,6 +24,7 @@ class Broker:
         self.app = Flask(__name__)
         self.setup_routes()
         
+        self.sync_with_cluster_on_startup()
         self.try_acquire_leadership()
         self.start_background_threads()
     
@@ -214,6 +215,45 @@ class Broker:
                     print(f"[{self.broker_id}] Leader lease expired! Attempting takeover")
                     self.try_acquire_leadership()
             time.sleep(2)
+    
+    def sync_with_cluster_on_startup(self):
+        print(f"[{self.broker_id}] Syncing with cluster")
+        redis_hwm = self.redis_client.get('hwm')
+        
+        if redis_hwm is None:
+            print(f"[{self.broker_id}] No HWM in Redis, I'm first broker")
+            return
+        
+        redis_hwm = int(redis_hwm)
+        
+        if self.current_offset <= redis_hwm:
+            missing_count = redis_hwm - self.current_offset + 1
+            print(f"[{self.broker_id}] Behind by {missing_count} messages")
+        elif self.current_offset > redis_hwm + 1:
+            print(f"[{self.broker_id}] Ahead of HWM! Truncating")
+            self.truncate_log_to_offset(redis_hwm + 1)
+        else:
+            print(f"[{self.broker_id}] In sync with cluster")
+    
+    def truncate_log_to_offset(self, target_offset):
+        if not os.path.exists(self.log_file):
+            return
+        
+        with open(self.log_file, 'r') as f:
+            lines = f.readlines()
+        
+        kept_lines = []
+        for line in lines:
+            if line.strip():
+                offset = int(line.split('|')[0])
+                if offset < target_offset:
+                    kept_lines.append(line)
+        
+        with open(self.log_file, 'w') as f:
+            f.writelines(kept_lines)
+        
+        self.current_offset = target_offset
+        print(f"[{self.broker_id}] Truncated to offset {target_offset}")
         
     def run(self):
         print(f"Starting {self.broker_id} on port {self.port}")
