@@ -207,6 +207,7 @@ class Broker:
     def start_background_threads(self):
         threading.Thread(target=self.heartbeat_loop, daemon=True).start()
         threading.Thread(target=self.monitor_leadership, daemon=True).start()
+        threading.Thread(target=self.background_sync_loop, daemon=True).start()
     
     def heartbeat_loop(self):
         while self.running:
@@ -223,6 +224,19 @@ class Broker:
                     print(f"[{self.broker_id}] Leader lease expired! Attempting takeover")
                     self.try_acquire_leadership()
             time.sleep(2)
+    
+    def background_sync_loop(self):
+        while self.running:
+            if not self.is_leader:
+                redis_hwm = self.redis_client.get('hwm')
+                if redis_hwm and int(redis_hwm) >= self.current_offset:
+                    print(f"[{self.broker_id}] Background sync: trying to catch up...")
+                    if self.catch_up_from_peer(self.current_offset, int(redis_hwm)):
+                        print(f"[{self.broker_id}] Background sync successful!")
+                        if self.redis_client.get('leader_lease') is None:
+                            print(f"[{self.broker_id}] No leader detected, attempting to acquire")
+                            self.try_acquire_leadership()
+            time.sleep(5)
     
     def sync_with_cluster_on_startup(self):
         print(f"[{self.broker_id}] Syncing with cluster")
