@@ -229,11 +229,51 @@ class Broker:
         if self.current_offset <= redis_hwm:
             missing_count = redis_hwm - self.current_offset + 1
             print(f"[{self.broker_id}] Behind by {missing_count} messages")
+            print(f"[{self.broker_id}] Attempting catch-up replication")
+            
+            for attempt in range(5):
+                if self.catch_up_from_peer(self.current_offset, redis_hwm):
+                    print(f"[{self.broker_id}] Successfully caught up!")
+                    return
+                if attempt < 4:
+                    wait_time = 2 ** attempt
+                    print(f"[{self.broker_id}] Retry {attempt + 1}/5 in {wait_time}s")
+                    time.sleep(wait_time)
+            
+            print(f"[{self.broker_id}] FAILED to catch up")
         elif self.current_offset > redis_hwm + 1:
             print(f"[{self.broker_id}] Ahead of HWM! Truncating")
             self.truncate_log_to_offset(redis_hwm + 1)
         else:
             print(f"[{self.broker_id}] In sync with cluster")
+    
+    def catch_up_from_peer(self, start_offset, end_offset):
+        peer_id = 'broker2' if self.broker_id == 'broker1' else 'broker1'
+        peer_config = BROKERS[peer_id]
+        peer_url = f"http://{peer_config['host']}:{peer_config['port']}"
+        
+        try:
+            response = requests.get(
+                f"{peer_url}/consume",
+                params={'offset': start_offset},
+                timeout=5
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                messages = data['messages']
+                
+                if messages:
+                    print(f"[{self.broker_id}] Caught up {len(messages)} messages from {peer_id}")
+                    for msg in messages:
+                        if msg['offset'] <= end_offset:
+                            self.write_to_log_at_offset(msg['offset'], msg['message'])
+                    return True
+                return False
+            return False
+        except Exception as e:
+            print(f"[{self.broker_id}] Catch-up failed: {e}")
+            return False
     
     def truncate_log_to_offset(self, target_offset):
         if not os.path.exists(self.log_file):
