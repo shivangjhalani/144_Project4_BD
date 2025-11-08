@@ -1,0 +1,10 @@
+venv/
+.venv
+logs/
+README.md
+.git/
+.gitignore
+Dockerfile
+compose.yml
+.dockerignore
+

@@ -1,4 +1,7 @@
 venv/
 *.pyc
 __pycache__/
+logs/
+*.log
+consumer_offset.txt
 
