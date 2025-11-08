@@ -1,0 +1,135 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: yak-redis
+    networks:
+      yak_network:
+        ipv4_address: 172.20.0.2
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  broker1:
+    build: .
+    container_name: yak-broker1
+    environment:
+      BROKER1_HOST: "172.20.0.3"
+      BROKER2_HOST: "172.20.0.4"
+      REDIS_HOST: "172.20.0.2"
+      REDIS_PORT: "6379"
+      PYTHONUNBUFFERED: "1"
+    networks:
+      yak_network:
+        ipv4_address: 172.20.0.3
+    ports:
+      - "5001:5001"
+    volumes:
+      - broker1_logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: python -u broker.py broker1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://172.20.0.3:5001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  broker2:
+    build: .
+    container_name: yak-broker2
+    environment:
+      BROKER1_HOST: "172.20.0.3"
+      BROKER2_HOST: "172.20.0.4"
+      REDIS_HOST: "172.20.0.2"
+      REDIS_PORT: "6379"
+      PYTHONUNBUFFERED: "1"
+    networks:
+      yak_network:
+        ipv4_address: 172.20.0.4
+    ports:
+      - "5002:5002"
+    volumes:
+      - broker2_logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+      broker1:
+        condition: service_healthy
+    command: python -u broker.py broker2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://172.20.0.4:5002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  producer:
+    build: .
+    container_name: yak-producer
+    environment:
+      BROKER1_HOST: "172.20.0.3"
+      BROKER2_HOST: "172.20.0.4"
+      REDIS_HOST: "172.20.0.2"
+      REDIS_PORT: "6379"
+      PYTHONUNBUFFERED: "1"
+    networks:
+      yak_network:
+        ipv4_address: 172.20.0.5
+    depends_on:
+      - broker1
+      - broker2
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    restart: unless-stopped
+
+  consumer:
+    build: .
+    container_name: yak-consumer
+    environment:
+      BROKER1_HOST: "172.20.0.3"
+      BROKER2_HOST: "172.20.0.4"
+      REDIS_HOST: "172.20.0.2"
+      REDIS_PORT: "6379"
+      PYTHONUNBUFFERED: "1"
+    networks:
+      yak_network:
+        ipv4_address: 172.20.0.6
+    volumes:
+      - consumer_offset:/app
+    depends_on:
+      - broker1
+      - broker2
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    restart: unless-stopped
+
+networks:
+  yak_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+volumes:
+  redis_data:
+    driver: local
+  broker1_logs:
+    driver: local
+  broker2_logs:
+    driver: local
+  consumer_offset:
+    driver: local
+
