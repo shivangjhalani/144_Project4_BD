@@ -1,19 +1,25 @@
+import os
+
+BROKER1_HOST = os.getenv('BROKER1_HOST', 'localhost')
+BROKER2_HOST = os.getenv('BROKER2_HOST', 'localhost')
+REDIS_HOST = os.getenv('REDIS_HOST', 'localhost')
+REDIS_PORT = int(os.getenv('REDIS_PORT', '6379'))
+
 BROKERS = {
     'broker1': {
-        'host': 'localhost',
+        'host': BROKER1_HOST,
         'port': 5001,
-        'log_file': 'broker1.log'
+        'log_file': 'logs/broker1.log'
     },
     'broker2': {
-        'host': 'localhost',
+        'host': BROKER2_HOST,
         'port': 5002,
-        'log_file': 'broker2.log'
+        'log_file': 'logs/broker2.log'
     }
 }
 
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-
 LEASE_DURATION = 10
 HEARTBEAT_INTERVAL = 5
+
+REPLICATION_TIMEOUT = 3
 
