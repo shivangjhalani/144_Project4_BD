@@ -12,16 +12,24 @@ class Consumer:
         self.current_broker = self.broker_urls[0]
         self.last_offset = 0
         self.load_offset()
+        self.discover_leader()
 
-    def find_available_broker(self):
+    def discover_leader(self):
+        print("Discovering leader")
         for broker_url in self.broker_urls:
             try:
-                response = requests.get(f"{broker_url}/health", timeout=2)
+                response = requests.get(f"{broker_url}/metadata/leader", timeout=2)
                 if response.status_code == 200:
-                    self.current_broker = broker_url
-                    return True
+                    leader_info = response.json()
+                    address = leader_info.get('address')
+                    leader_id = leader_info.get('leader_id')
+                    if address:
+                        self.current_broker = address
+                        print(f"Found leader: {leader_id} at {self.current_broker}")
+                        return True
             except Exception:
                 continue
+        print("Could not find leader")
         return False
 
     def consume_messages(self, start_offset=0):
@@ -47,39 +55,44 @@ class Consumer:
                     print(f"No new messages (HWM: {hwm})")
 
                 return messages
+            elif response.status_code == 403:
+                print("Broker said: Not the leader, discovering new leader")
+                if self.discover_leader():
+                    return self.consume_messages(start_offset)
+                return []
             else:
                 print(f"Error: {response.status_code}")
                 return []
 
         except requests.exceptions.ConnectionError:
-            print("Connection failed, trying another broker")
-            if self.find_available_broker():
+            print("Connection failed, discovering leader")
+            if self.discover_leader():
                 return self.consume_messages(start_offset)
             return []
 
     def consume_all(self):
         print(f"\nReading all messages from offset {self.last_offset}")
         return self.consume_messages(self.last_offset)
-    
+
     def poll_continuously(self, interval=2):
         print("CONSUMER CLIENT - Continuous Polling")
         print(f"Starting from offset: {self.last_offset}")
         print("Press Ctrl+C to stop\n")
-        
+
         try:
             while True:
                 self.consume_messages(self.last_offset)
                 time.sleep(interval)
         except KeyboardInterrupt:
             print("\n\nStopped polling.")
-    
+
     def load_offset(self):
         if os.path.exists('consumer_offset.txt'):
             with open('consumer_offset.txt', 'r') as f:
                 self.last_offset = int(f.read().strip())
         else:
             self.last_offset = 0
-    
+
     def save_offset(self):
         with open('consumer_offset.txt', 'w') as f:
             f.write(str(self.last_offset))
@@ -89,7 +102,7 @@ def main():
 
     if len(sys.argv) > 1:
         command = sys.argv[1]
-        
+
         if command == 'poll':
             consumer.poll_continuously()
         elif command == 'once':

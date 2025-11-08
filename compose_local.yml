@@ -2,6 +2,9 @@ services:
   redis:
     image: redis:7-alpine
     container_name: yak-redis
+    networks:
+      yaknet:
+        ipv4_address: 172.28.0.4
     ports:
       - "6379:6379"
     volumes:
@@ -11,6 +14,9 @@ services:
   broker1:
     build: .
     container_name: yak-broker1
+    networks:
+      yaknet:
+        ipv4_address: 172.28.0.2
     env_file:
       - .env
     environment:
@@ -24,6 +30,9 @@ services:
   broker2:
     build: .
     container_name: yak-broker2
+    networks:
+      yaknet:
+        ipv4_address: 172.28.0.3
     env_file:
       - .env
     environment:
@@ -37,6 +46,9 @@ services:
   producer:
     build: .
     container_name: yak-producer
+    networks:
+      yaknet:
+        ipv4_address: 172.28.0.5
     env_file:
       - .env
     environment:
@@ -48,6 +60,9 @@ services:
   consumer:
     build: .
     container_name: yak-consumer
+    networks:
+      yaknet:
+        ipv4_address: 172.28.0.6
     env_file:
       - .env
     environment:
@@ -68,3 +83,9 @@ volumes:
   consumer_offset:
     driver: local
 
+networks:
+  yaknet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
