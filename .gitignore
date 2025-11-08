@@ -4,4 +4,4 @@ __pycache__/
 logs/
 *.log
 consumer_offset.txt
-
+.env
