@@ -1,0 +1,70 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: yak-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --bind 0.0.0.0 --protected-mode no
+
+  broker1:
+    build: .
+    container_name: yak-broker1
+    env_file:
+      - .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "5001:5001"
+    volumes:
+      - broker1_logs:/app/logs
+    command: python -u broker.py broker1
+
+  broker2:
+    build: .
+    container_name: yak-broker2
+    env_file:
+      - .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "5002:5002"
+    volumes:
+      - broker2_logs:/app/logs
+    command: python -u broker.py broker2
+
+  producer:
+    build: .
+    container_name: yak-producer
+    env_file:
+      - .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+
+  consumer:
+    build: .
+    container_name: yak-consumer
+    env_file:
+      - .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - consumer_offset:/app
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+
+volumes:
+  redis_data:
+    driver: local
+  broker1_logs:
+    driver: local
+  broker2_logs:
+    driver: local
+  consumer_offset:
+    driver: local
+
